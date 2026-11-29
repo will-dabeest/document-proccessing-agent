@@ -82,6 +82,25 @@ def test_import_url_propagates_url_import_error(mock_s3):
     assert response.json()["detail"] == "Unsupported content type"
 
 
+def test_import_url_empty_dns_label_is_400_before_dns_or_storage(mock_s3):
+    """A host like empty-label..example.invalid fails IDNA before any lookup."""
+    from app.main import app
+
+    url = "https://empty-label..example.invalid/DOC_MARKER_empty_dns_label"
+    with patch("app.url_import.socket.getaddrinfo") as gai, patch(
+        "app.main.get_s3_client", return_value=mock_s3
+    ), patch("app.main.publish_job_safe") as pub, patch("app.main.index_document") as idx:
+        client = TestClient(app)
+        response = client.post("/import-url", json={"url": url})
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid hostname"
+    gai.assert_not_called()
+    mock_s3.upload_fileobj.assert_not_called()
+    pub.assert_not_called()
+    idx.assert_not_called()
+
+
 def test_import_url_disabled_returns_403(mock_s3):
     from app import config
     from app.main import app
